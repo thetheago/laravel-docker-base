@@ -1,0 +1,85 @@
+services:
+  laravel:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "80:8000"
+      - "8080:5173"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./application:/var/www
+    networks:
+      - laravel-poc-network
+
+  mysql-master:
+    image: mysql:8.3
+    ports:
+      - "3306:3306"
+    volumes:
+      - ./docker/volumes/mysql-master:/var/lib/mysql
+      - ./docker/mysql/master-init.sql:/docker-entrypoint-initdb.d/master-init.sql
+    command: >
+      --server-id=1
+      --log-bin=mysql-bin
+      --binlog-format=ROW
+      --gtid-mode=ON
+      --enforce-gtid-consistency=ON
+      --default-authentication-plugin=mysql_native_password
+    environment:
+      - TZ=UTC
+      - MYSQL_DATABASE=maindb
+      - MYSQL_ROOT_PASSWORD=root
+      - MYSQL_PASSWORD=root
+    networks:
+      laravel-poc-network:
+        ipv4_address: 172.34.0.20
+
+  mysql-slave:
+    image: mysql:8.3
+    ports:
+      - "3307:3306"
+    volumes:
+      - ./docker/volumes/mysql-slave:/var/lib/mysql
+      - ./docker/mysql/replica-init.sql:/docker-entrypoint-initdb.d/replica-init.sql
+    command: >
+      --server-id=2
+      --relay-log=relay-bin
+      --read-only=ON
+      --gtid-mode=ON
+      --enforce-gtid-consistency=ON
+      --default-authentication-plugin=mysql_native_password
+    environment:
+      - TZ=UTC
+      - MYSQL_DATABASE=landlord
+      - MYSQL_ROOT_PASSWORD=root
+      - MYSQL_PASSWORD=root
+    depends_on:
+      - mysql-master
+    networks:
+      laravel-poc-network:
+        ipv4_address: 172.34.0.21
+
+  redis:
+    image: redis:alpine
+    ports:
+      - "6379:6379"
+    command: ["redis-server"]
+    networks:
+      - laravel-poc-network
+
+  redis2:
+    image: redis:alpine
+    ports:
+      - "6380:6380"
+    command: ["redis-server", "--port", "6380"]
+    networks:
+      - laravel-poc-network
+
+networks:
+  laravel-poc-network:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.34.0.0/16
